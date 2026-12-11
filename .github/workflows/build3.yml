@@ -1,15 +1,18 @@
-name: Build adblock2privoxy (Windows x64)
+name: Build static adblock2privoxy (Windows x64)
 
 # use 'set adblock2privoxy_datadir=%CD%\share adblock2privoxy.exe -p ./out -f ./clean_abp.txt' to launch on windows
 
 on:
   workflow_dispatch:
 
+env:
+  CABAL_DIR: C:\cabal
+
 jobs:
   build:
     runs-on: windows-latest
     steps:
-      - name: Setup MSYS2 and C dependencies (PCRE2, zlib)
+      - name: Setup MSYS2 and C dependencies
         uses: msys2/setup-msys2@v2
         with:
           msystem: MINGW64
@@ -19,6 +22,7 @@ jobs:
             mingw-w64-x86_64-pcre2
             mingw-w64-x86_64-zlib
             mingw-w64-x86_64-pkg-config
+            mingw-w64-x86_64-upx
 
       - name: Setup Haskell (GHC + Cabal)
         uses: haskell-actions/setup@v2
@@ -26,26 +30,55 @@ jobs:
           ghc-version: '9.10.1'
           cabal-version: 'latest'
 
-      - name: Clone and build adblock2privoxy
+      - name: Cache Cabal store
+        uses: actions/cache@v4
+        with:
+          path: |
+            C:\cabal\store
+            C:\cabal\packages
+          key: cabal-win64-ghc9.10.1-${{ hashFiles('**/adblock2privoxy.cabal') }}
+          restore-keys: |
+            cabal-win64-ghc9.10.1-
+
+      - name: Clone and build static adblock2privoxy
         shell: msys2 {0}
         run: |
           export PATH="/c/ghcup/bin:$PATH"
           git clone --depth 1 https://github.com/essandess/adblock2privoxy.git src
           cd src/adblock2privoxy
           cabal update
-          cabal install --installdir="$GITHUB_WORKSPACE/dist" --overwrite-policy=always
 
-      - name: Bundle required MinGW DLLs
+          rm -f /mingw64/lib/libpcre2*.dll.a /mingw64/lib/libz*.dll.a
+
+          cat << 'EOF' > cabal.project.local
+          package *
+            optimization: 2
+            split-sections: True
+            extra-include-dirs: /mingw64/include
+            extra-lib-dirs: /mingw64/lib
+            ghc-options: -optc-march=x86-64 -optc-mtune=generic -optc-ffunction-sections -optc-fdata-sections -optc-DPCRE2_STATIC
+          EOF
+
+          cabal install \
+            --installdir="$GITHUB_WORKSPACE/dist" \
+            --overwrite-policy=always \
+            --enable-executable-stripping \
+            --ghc-options="-optl-static -optl-Wl,--gc-sections -optl-s"
+
+      - name: Prepare templates, verify static links and compress
         shell: msys2 {0}
         run: |
-          cp /mingw64/bin/libpcre2-8-0.dll "$GITHUB_WORKSPACE/dist/" 2>/dev/null || true
-          cp /mingw64/bin/zlib1.dll "$GITHUB_WORKSPACE/dist/" 2>/dev/null || true
-          cp /mingw64/bin/libwinpthread-1.dll "$GITHUB_WORKSPACE/dist/" 2>/dev/null || true
-          cp /mingw64/bin/libgcc_s_seh-1.dll "$GITHUB_WORKSPACE/dist/" 2>/dev/null || true
-          cp -r src/adblock2privoxy/templates "$GITHUB_WORKSPACE/dist/share/templates"
+          cp -r src/adblock2privoxy/templates "$GITHUB_WORKSPACE/dist/share/templates" || true
+          mkdir -p "$GITHUB_WORKSPACE/dist/opt" || true
+          cp -r "$GITHUB_WORKSPACE/dist/share/templates" "$GITHUB_WORKSPACE/dist/opt" || true
+
+          ldd "$GITHUB_WORKSPACE/dist/adblock2privoxy.exe"
+
+          strip --strip-all "$GITHUB_WORKSPACE/dist/adblock2privoxy.exe"
+          upx --best --lzma "$GITHUB_WORKSPACE/dist/adblock2privoxy.exe"
 
       - name: Upload Windows Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: adblock2privoxy-win64
+          name: adblock2privoxy-win64-static
           path: dist/
