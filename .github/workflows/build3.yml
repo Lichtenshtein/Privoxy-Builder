@@ -50,12 +50,15 @@ jobs:
 
           rm -f /ucrt64/lib/libpcre2*.dll.a /ucrt64/lib/libz*.dll.a
 
-          cat << 'EOF' > cabal.project.local
+          UCRT_INC=$(cygpath -m /ucrt64/include)
+          UCRT_LIB=$(cygpath -m /ucrt64/lib)
+
+          cat << EOF > cabal.project.local
           package *
             optimization: 2
             split-sections: True
-            extra-include-dirs: /ucrt64/include
-            extra-lib-dirs: /ucrt64/lib
+            extra-include-dirs: $UCRT_INC
+            extra-lib-dirs: $UCRT_LIB
             ghc-options: -optc-march=x86-64 -optc-mtune=generic -optc-ffunction-sections -optc-fdata-sections -optc-DPCRE2_STATIC
           EOF
 
@@ -78,7 +81,7 @@ jobs:
           upx --best --lzma "$GITHUB_WORKSPACE/dist/adblock2privoxy.exe"
 
       - name: Upload Windows Artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: adblock2privoxy-win64-static
           path: dist/
