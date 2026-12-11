@@ -90,7 +90,7 @@ jobs:
         run: |
           mkdir -p "$GITHUB_WORKSPACE/dist/share" "$GITHUB_WORKSPACE/dist/opt"
           cp -r src/adblock2privoxy/templates "$GITHUB_WORKSPACE/dist/share/templates" || true
-          cp -r "$GITHUB_WORKSPACE/dist/share/templates" "$GITHUB_WORKSPACE/dist/opt" || true
+          cp -r "$GITHUB_WORKSPACE/dist/share/templates/*" "$GITHUB_WORKSPACE/dist/opt/" || true
 
           ldd "$GITHUB_WORKSPACE/dist/adblock2privoxy.exe"
           upx --best --lzma "$GITHUB_WORKSPACE/dist/adblock2privoxy.exe"
