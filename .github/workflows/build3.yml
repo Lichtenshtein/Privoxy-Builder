@@ -20,7 +20,6 @@ jobs:
           install: >-
             git
             mingw-w64-ucrt-x86_64-pcre2
-            mingw-w64-ucrt-x86_64-zlib
             mingw-w64-ucrt-x86_64-pkg-config
             mingw-w64-ucrt-x86_64-upx
 
@@ -30,25 +29,30 @@ jobs:
           ghc-version: '9.10.1'
           cabal-version: 'latest'
 
+      - name: Clone repository
+        shell: msys2 {0}
+        run: |
+          git clone --depth 1 https://github.com/essandess/adblock2privoxy.git src
+
       - name: Cache Cabal store
         uses: actions/cache@v4
         with:
           path: |
             C:\cabal\store
             C:\cabal\packages
-          key: cabal-win64-ucrt-ghc9.10.1-${{ hashFiles('**/adblock2privoxy.cabal') }}
+          key: cabal-win64-ucrt-ghc9.10.1-${{ hashFiles('src/**/adblock2privoxy.cabal') }}
           restore-keys: |
             cabal-win64-ucrt-ghc9.10.1-
 
-      - name: Clone and build static adblock2privoxy
+      - name: uild static adblock2privoxy
         shell: msys2 {0}
         run: |
           export PATH="/c/ghcup/bin:$PATH"
-          git clone --depth 1 https://github.com/essandess/adblock2privoxy.git src
           cd src/adblock2privoxy
           cabal update
 
-          rm -f /ucrt64/lib/libpcre2*.dll.a /ucrt64/lib/libz*.dll.a
+          rm -f /ucrt64/lib/libpcre2*.dll.a
+          objcopy --remove-section=.drectve /ucrt64/lib/libpcre2-8.a || true
 
           UCRT_INC=$(cygpath -m /ucrt64/include)
           UCRT_LIB=$(cygpath -m /ucrt64/lib)
@@ -60,6 +64,9 @@ jobs:
             extra-include-dirs: $UCRT_INC
             extra-lib-dirs: $UCRT_LIB
             ghc-options: -optc-march=x86-64 -optc-mtune=generic -optc-ffunction-sections -optc-fdata-sections -optc-DPCRE2_STATIC
+
+          package zlib
+            flags: -pkg-config
           EOF
 
           cabal install \
@@ -67,6 +74,15 @@ jobs:
             --overwrite-policy=always \
             --enable-executable-stripping \
             --ghc-options="-optl-static -optl-Wl,--gc-sections -optl-s"
+
+      - name: Save Cabal cache
+        if: always() && steps.cabal-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            C:\cabal\store
+            C:\cabal\packages
+          key: ${{ steps.cabal-cache.outputs.cache-primary-key }}
 
       - name: Prepare templates, verify static links and compress
         shell: msys2 {0}
