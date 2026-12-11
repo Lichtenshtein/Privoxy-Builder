@@ -1,0 +1,159 @@
+name: Build Static Privoxy for Padavan (MUSL)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Install host build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential autoconf automake libtool cmake ninja-build git wget tar xz-utils
+
+      - name: Setup Toolchain (musl.cc mipsel soft-float)
+        run: |
+          wget -q "https://github.com/cross-tools/musl-cross/releases/download/20261001/mipsel-unknown-linux-muslsf.tar.xz" -O toolchain.tar.xz
+          mkdir -p $GITHUB_WORKSPACE/sdk
+          tar -xJf toolchain.tar.xz -C $GITHUB_WORKSPACE/sdk --strip-components=1
+
+      - name: Build Static Dependencies (zlib-ng, PCRE2, mbedTLS 2.28)
+        run: |
+          export TOOLCHAIN=$GITHUB_WORKSPACE/sdk
+          export PATH=$TOOLCHAIN/bin:$PATH
+          export TARGET_CROSS=mipsel-unknown-linux-muslsf-
+          export TARGET_HOST=mipsel-unknown-linux-muslsf
+
+          export DEPS=$GITHUB_WORKSPACE/deps
+          mkdir -p $DEPS/include $DEPS/lib $GITHUB_WORKSPACE/src
+          cd $GITHUB_WORKSPACE/src
+
+          # Safe optimization flags for the MT7620A core (MIPS 24KEc, without FPU)
+          export ARCH_FLAGS="-march=24kec -mtune=24kec -msoft-float"
+          export OPT_FLAGS="-O2 -g0 -pipe -fno-var-tracking-assignments -ffunction-sections -fdata-sections -fPIC"
+          export COMMON_CFLAGS="$ARCH_FLAGS $OPT_FLAGS"
+          export COMMON_LDFLAGS="-Wl,--gc-sections -Wl,--as-needed"
+
+          # Building zlib-ng (in ZLIB_COMPAT compatibility mode)
+          git clone https://github.com/zlib-ng/zlib-ng.git
+          cd zlib-ng
+          git checkout 0f17ce75ce962703058faee49c8b46a740f0926c
+          mkdir build_zlib && cd build_zlib
+
+          CFLAGS="$COMMON_CFLAGS -DZLIB_STATIC" \
+          CXXFLAGS="$COMMON_CFLAGS -DZLIB_STATIC" \
+          LDFLAGS="$COMMON_LDFLAGS" \
+          cmake -G Ninja \
+            -DCMAKE_SYSTEM_NAME=Linux \
+            -DCMAKE_SYSTEM_PROCESSOR=mipsel \
+            -DCMAKE_C_COMPILER=${TARGET_CROSS}gcc \
+            -DCMAKE_AR=${TARGET_CROSS}ar \
+            -DCMAKE_RANLIB=${TARGET_CROSS}ranlib \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX=$DEPS \
+            -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
+            -DBUILD_SHARED_LIBS=OFF \
+            -DZLIB_COMPAT=ON \
+            -DBUILD_TESTING=OFF \
+            -DWITH_NEW_STRATEGIES=ON \
+            -DWITH_CRC32_CHORBA=ON \
+            -DWITH_NATIVE_INSTRUCTIONS=OFF \
+            -DWITH_RUNTIME_CPU_DETECTION=OFF \
+            -DWITH_OPTIM=ON \
+            -DWITH_MSA=OFF \
+            ..
+
+          ninja
+          ninja install
+          # Replace the library name with the standard libz.a
+          [ -f "$DEPS/lib/libzlibstatic.a" ] && mv "$DEPS/lib/libzlibstatic.a" "$DEPS/lib/libz.a"
+          cd $GITHUB_WORKSPACE/src
+
+          # Build PCRE2
+          wget -q https://github.com/PCRE2Project/pcre2/releases/download/pcre2-10.49/pcre2-10.49.tar.gz
+          tar -xzf pcre2-10.49.tar.gz
+          cd pcre2-10.49
+          ./configure \
+            --host=$TARGET_HOST \
+            --prefix=$DEPS \
+            --enable-static --disable-shared \
+            --enable-pcre2-8 \
+            --enable-newline-is-anycrlf \
+            --enable-unicode \
+            --disable-maintainer-mode \
+            --disable-jit \
+            --with-link-size=3 \
+            --with-parens-nest-limit=500 \
+            CC=${TARGET_CROSS}gcc \
+            CFLAGS="$COMMON_CFLAGS" \
+            LDFLAGS="$COMMON_LDFLAGS"
+          make -j$(nproc) install
+          cd $GITHUB_WORKSPACE/src
+
+          # Build mbedTLS
+          wget -q https://github.com/Mbed-TLS/mbedtls/releases/download/mbedtls-3.6.8/mbedtls-3.6.8.tar.bz2 -O mbedtls-3.6.8.tar.bz2
+          tar -xjf mbedtls-3.6.8.tar.bz2
+          cd mbedtls-3.6.8
+          mkdir build_mbed && cd build_mbed
+          cmake -G Ninja \
+            -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
+            -DCMAKE_SYSTEM_NAME=Linux \
+            -DCMAKE_SYSTEM_PROCESSOR=mipsel \
+            -DCMAKE_C_COMPILER=$TOOLCHAIN/bin/${TARGET_CROSS}gcc \
+            -DCMAKE_AR=$TOOLCHAIN/bin/${TARGET_CROSS}ar \
+            -DCMAKE_RANLIB=$TOOLCHAIN/bin/${TARGET_CROSS}ranlib \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX=$DEPS \
+            -DCMAKE_C_FLAGS="$COMMON_CFLAGS -I$DEPS/include" \
+            -DCMAKE_EXE_LINKER_FLAGS="$COMMON_LDFLAGS -L$DEPS/lib" \
+            -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
+            -DUSE_STATIC_MBEDTLS_LIBRARY=ON \
+            -DUSE_SHARED_MBEDTLS_LIBRARY=OFF \
+            -DENABLE_PROGRAMS=OFF \
+            -DENABLE_TESTING=OFF \
+            -DMBEDTLS_FATAL_WARNINGS=OFF \
+            ..
+          ninja
+          ninja install
+          cd $GITHUB_WORKSPACE/src
+
+      - name: Build Static Privoxy 4.2.0
+        run: |
+          export TOOLCHAIN=$GITHUB_WORKSPACE/sdk
+          export PATH=$TOOLCHAIN/bin:$PATH
+          export TARGET_CROSS=mipsel-unknown-linux-muslsf-
+          export TARGET_HOST=mipsel-unknown-linux-muslsf
+          export DEPS=$GITHUB_WORKSPACE/deps
+
+          cd $GITHUB_WORKSPACE/src
+          wget -q https://deb.debian.org/debian/pool/main/p/privoxy/privoxy_4.2.0.orig.tar.gz
+          tar -xzf privoxy_4.2.0.orig.tar.gz
+          cd privoxy-4.2.0-stable
+
+          autoheader && autoconf
+
+          ./configure \
+            --host=$TARGET_HOST \
+            --enable-static-linking \
+            --enable-compression \
+            --with-mbedtls \
+            --disable-brotli \
+            CC=${TARGET_CROSS}gcc \
+            CFLAGS="-march=24kec -mtune=24kec -msoft-float -O2 -g0 -pipe -ffunction-sections -fdata-sections -I$DEPS/include" \
+            CPPFLAGS="-I$DEPS/include -DPCRE2_STATIC -DZLIB_STATIC" \
+            LDFLAGS="-L$DEPS/lib -static -Wl,--gc-sections -Wl,--as-needed" \
+            LIBS="-lmbedtls -lmbedx509 -lmbedcrypto -lpcre2-8 -lz"
+
+          make -j$(nproc)
+
+          ${TARGET_CROSS}strip --strip-all privoxy
+          file privoxy
+          ls -lh privoxy
+          cp privoxy $GITHUB_WORKSPACE/privoxy-mipsel-static
+
+      - name: Upload Static Binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: privoxy-4.2.0-mipsel-https-static
+          path: privoxy-mipsel-static
