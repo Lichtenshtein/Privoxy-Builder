@@ -34,8 +34,9 @@ jobs:
         run: |
           git clone --depth 1 https://github.com/essandess/adblock2privoxy.git src
 
-      - name: Cache Cabal store
-        uses: actions/cache@v4
+      - name: Restore Cabal cache
+        id: cabal-cache
+        uses: actions/cache/restore@v4
         with:
           path: |
             C:\cabal\store
@@ -82,18 +83,16 @@ jobs:
           path: |
             C:\cabal\store
             C:\cabal\packages
-          key: ${{ steps.cabal-cache.outputs.cache-primary-key }}
+          key: cabal-win64-ucrt-ghc9.10.1-${{ hashFiles('src/**/adblock2privoxy.cabal') }}
 
       - name: Prepare templates, verify static links and compress
         shell: msys2 {0}
         run: |
+          mkdir -p "$GITHUB_WORKSPACE/dist/share" "$GITHUB_WORKSPACE/dist/opt"
           cp -r src/adblock2privoxy/templates "$GITHUB_WORKSPACE/dist/share/templates" || true
-          mkdir -p "$GITHUB_WORKSPACE/dist/opt" || true
           cp -r "$GITHUB_WORKSPACE/dist/share/templates" "$GITHUB_WORKSPACE/dist/opt" || true
 
           ldd "$GITHUB_WORKSPACE/dist/adblock2privoxy.exe"
-
-          strip --strip-all "$GITHUB_WORKSPACE/dist/adblock2privoxy.exe"
           upx --best --lzma "$GITHUB_WORKSPACE/dist/adblock2privoxy.exe"
 
       - name: Upload Windows Artifact
