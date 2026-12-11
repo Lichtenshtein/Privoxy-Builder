@@ -1,5 +1,7 @@
 name: Build adblock2privoxy (Windows x64)
 
+# use 'set adblock2privoxy_datadir=%CD%\share adblock2privoxy.exe -p ./out -f ./clean_abp.txt' to launch on windows
+
 on:
   workflow_dispatch:
 
@@ -40,6 +42,7 @@ jobs:
           cp /mingw64/bin/zlib1.dll "$GITHUB_WORKSPACE/dist/" 2>/dev/null || true
           cp /mingw64/bin/libwinpthread-1.dll "$GITHUB_WORKSPACE/dist/" 2>/dev/null || true
           cp /mingw64/bin/libgcc_s_seh-1.dll "$GITHUB_WORKSPACE/dist/" 2>/dev/null || true
+          cp -r src/adblock2privoxy/templates "$GITHUB_WORKSPACE/dist/share/templates"
 
       - name: Upload Windows Artifact
         uses: actions/upload-artifact@v4
