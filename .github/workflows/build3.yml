@@ -15,14 +15,14 @@ jobs:
       - name: Setup MSYS2 and C dependencies
         uses: msys2/setup-msys2@v2
         with:
-          msystem: MINGW64
+          msystem: UCRT64
           update: true
           install: >-
             git
-            mingw-w64-x86_64-pcre2
-            mingw-w64-x86_64-zlib
-            mingw-w64-x86_64-pkg-config
-            mingw-w64-x86_64-upx
+            mingw-w64-ucrt-x86_64-pcre2
+            mingw-w64-ucrt-x86_64-zlib
+            mingw-w64-ucrt-x86_64-pkg-config
+            mingw-w64-ucrt-x86_64-upx
 
       - name: Setup Haskell (GHC + Cabal)
         uses: haskell-actions/setup@v2
@@ -36,9 +36,9 @@ jobs:
           path: |
             C:\cabal\store
             C:\cabal\packages
-          key: cabal-win64-ghc9.10.1-${{ hashFiles('**/adblock2privoxy.cabal') }}
+          key: cabal-win64-ucrt-ghc9.10.1-${{ hashFiles('**/adblock2privoxy.cabal') }}
           restore-keys: |
-            cabal-win64-ghc9.10.1-
+            cabal-win64-ucrt-ghc9.10.1-
 
       - name: Clone and build static adblock2privoxy
         shell: msys2 {0}
@@ -48,14 +48,14 @@ jobs:
           cd src/adblock2privoxy
           cabal update
 
-          rm -f /mingw64/lib/libpcre2*.dll.a /mingw64/lib/libz*.dll.a
+          rm -f /ucrt64/lib/libpcre2*.dll.a /ucrt64/lib/libz*.dll.a
 
           cat << 'EOF' > cabal.project.local
           package *
             optimization: 2
             split-sections: True
-            extra-include-dirs: /mingw64/include
-            extra-lib-dirs: /mingw64/lib
+            extra-include-dirs: /ucrt64/include
+            extra-lib-dirs: /ucrt64/lib
             ghc-options: -optc-march=x86-64 -optc-mtune=generic -optc-ffunction-sections -optc-fdata-sections -optc-DPCRE2_STATIC
           EOF
 
