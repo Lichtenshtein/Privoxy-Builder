@@ -1,7 +1,5 @@
 name: Build Static Binaries (Privoxy & adblock2privoxy)
 
-# use 'set adblock2privoxy_datadir=%CD%\share adblock2privoxy.exe -p ./out -f ./clean_abp.txt' to launch on windows
-
 on:
   workflow_dispatch:
     inputs:
@@ -60,9 +58,9 @@ jobs:
           cmake -G Ninja \
             -DCMAKE_SYSTEM_NAME=Linux \
             -DCMAKE_SYSTEM_PROCESSOR=mipsel \
-            -DCMAKE_C_COMPILER=${TARGET_CROSS}gcc \
-            -DCMAKE_AR=${TARGET_CROSS}ar \
-            -DCMAKE_RANLIB=${TARGET_CROSS}ranlib \
+            -DCMAKE_C_COMPILER=$TOOLCHAIN/bin/${TARGET_CROSS}gcc \
+            -DCMAKE_AR=$TOOLCHAIN/bin/${TARGET_CROSS}ar \
+            -DCMAKE_RANLIB=$TOOLCHAIN/bin/${TARGET_CROSS}ranlib \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_INSTALL_PREFIX=$DEPS \
             -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
@@ -94,9 +92,9 @@ jobs:
           cmake -G Ninja \
             -DCMAKE_SYSTEM_NAME=Linux \
             -DCMAKE_SYSTEM_PROCESSOR=mipsel \
-            -DCMAKE_C_COMPILER=${TARGET_CROSS}gcc \
-            -DCMAKE_AR=${TARGET_CROSS}ar \
-            -DCMAKE_RANLIB=${TARGET_CROSS}ranlib \
+            -DCMAKE_C_COMPILER=$TOOLCHAIN/bin/${TARGET_CROSS}gcc \
+            -DCMAKE_AR=$TOOLCHAIN/bin/${TARGET_CROSS}ar \
+            -DCMAKE_RANLIB=$TOOLCHAIN/bin/${TARGET_CROSS}ranlib \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_INSTALL_PREFIX=$DEPS \
             -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
@@ -189,7 +187,7 @@ jobs:
             --enable-compression \
             --with-mbedtls \
             --with-brotli \
-            CC=${TARGET_CROSS}gcc \
+            CC=$TOOLCHAIN/bin/${TARGET_CROSS}gcc \
             CFLAGS="-march=24kec -mtune=24kec -msoft-float -O2 -g0 -pipe -ffunction-sections -fdata-sections -I$DEPS/include" \
             CPPFLAGS="-I$DEPS/include -DPCRE2_STATIC -DZLIB_STATIC -DBROTLI_STATIC" \
             LDFLAGS="-L$DEPS/lib -static -Wl,--gc-sections -Wl,--as-needed" \
@@ -292,14 +290,13 @@ jobs:
         run: |
           mkdir -p "$GITHUB_WORKSPACE/dist/share" "$GITHUB_WORKSPACE/dist/opt"
           cp -r src/adblock2privoxy/templates "$GITHUB_WORKSPACE/dist/share/templates" || true
-          cp -r "$GITHUB_WORKSPACE/dist/share/templates/*" "$GITHUB_WORKSPACE/dist/opt/" || true
+          cp -r "$GITHUB_WORKSPACE/dist/share/templates/"* "$GITHUB_WORKSPACE/dist/opt/" || true
 
           ldd "$GITHUB_WORKSPACE/dist/adblock2privoxy.exe"
           upx --best --lzma "$GITHUB_WORKSPACE/dist/adblock2privoxy.exe"
 
       - name: Upload Windows Artifact
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@v4
         with:
           name: adblock2privoxy-win64-static
           path: dist/
-
