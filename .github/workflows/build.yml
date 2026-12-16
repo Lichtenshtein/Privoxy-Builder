@@ -140,9 +140,12 @@ jobs:
           wget -q https://github.com/Mbed-TLS/mbedtls/releases/download/mbedtls-3.6.8/mbedtls-3.6.8.tar.bz2 -O mbedtls-3.6.8.tar.bz2
           tar -xjf mbedtls-3.6.8.tar.bz2
           cd mbedtls-3.6.8
+
           # Enabling MIPS assembly language inserts and large number multiplication (MPI) optimizations
           python3 scripts/config.py set MBEDTLS_HAVE_ASM
           python3 scripts/config.py set MBEDTLS_ECP_NIST_OPTIM
+          python3 scripts/config.py unset MBEDTLS_ECDSA_DETERMINISTIC
+
           mkdir build_mbed && cd build_mbed
           cmake -G Ninja \
             -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
