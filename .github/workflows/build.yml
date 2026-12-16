@@ -35,6 +35,40 @@ jobs:
           export COMMON_CFLAGS="$ARCH_FLAGS $OPT_FLAGS"
           export COMMON_LDFLAGS="-Wl,--gc-sections -Wl,--as-needed"
 
+          # Build Brotli (static libraries only)
+          git clone https://github.com/google/brotli.git
+          cd brotli
+          git checkout 8e10eeb3378f6c459dbaf033ca6727e9816afccb
+          mkdir build_brotli && cd build_brotli
+
+          CFLAGS="$COMMON_CFLAGS -DBROTLI_STATIC" \
+          CXXFLAGS="$COMMON_CFLAGS -DBROTLI_STATIC" \
+          LDFLAGS="$COMMON_LDFLAGS" \
+          cmake -G Ninja \
+            -DCMAKE_SYSTEM_NAME=Linux \
+            -DCMAKE_SYSTEM_PROCESSOR=mipsel \
+            -DCMAKE_C_COMPILER=${TARGET_CROSS}gcc \
+            -DCMAKE_AR=${TARGET_CROSS}ar \
+            -DCMAKE_RANLIB=${TARGET_CROSS}ranlib \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX=$DEPS \
+            -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
+            -DBUILD_SHARED_LIBS=OFF \
+            -DBROTLI_BUILD_TOOLS=OFF \
+            -DBROTLI_DISABLE_TESTS=ON \
+            ..
+
+          ninja
+          ninja install
+
+          if [ -f "$DEPS/lib/libbrotlidec-static.a" ]; then
+            for f in "$DEPS"/lib/*-static.a; do
+              [ -f "$f" ] && mv -v "$f" "${f%-static.a}.a"
+            done
+          fi
+
+          cd $GITHUB_WORKSPACE/src
+
           # Building zlib-ng (in ZLIB_COMPAT compatibility mode)
           git clone https://github.com/zlib-ng/zlib-ng.git
           cd zlib-ng
@@ -95,6 +129,9 @@ jobs:
           wget -q https://github.com/Mbed-TLS/mbedtls/releases/download/mbedtls-3.6.8/mbedtls-3.6.8.tar.bz2 -O mbedtls-3.6.8.tar.bz2
           tar -xjf mbedtls-3.6.8.tar.bz2
           cd mbedtls-3.6.8
+          # Enabling MIPS assembly language inserts and large number multiplication (MPI) optimizations
+          python3 scripts/config.py set MBEDTLS_HAVE_ASM
+          python3 scripts/config.py set MBEDTLS_ECP_NIST_OPTIM
           mkdir build_mbed && cd build_mbed
           cmake -G Ninja \
             -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
@@ -138,12 +175,12 @@ jobs:
             --enable-static-linking \
             --enable-compression \
             --with-mbedtls \
-            --disable-brotli \
+            --with-brotli \
             CC=${TARGET_CROSS}gcc \
             CFLAGS="-march=24kec -mtune=24kec -msoft-float -O2 -g0 -pipe -ffunction-sections -fdata-sections -I$DEPS/include" \
-            CPPFLAGS="-I$DEPS/include -DPCRE2_STATIC -DZLIB_STATIC" \
+            CPPFLAGS="-I$DEPS/include -DPCRE2_STATIC -DZLIB_STATIC -DBROTLI_STATIC" \
             LDFLAGS="-L$DEPS/lib -static -Wl,--gc-sections -Wl,--as-needed" \
-            LIBS="-lmbedtls -lmbedx509 -lmbedcrypto -lpcre2-8 -lz"
+            LIBS="-lmbedtls -lmbedx509 -lmbedcrypto -lpcre2-8 -lbrotlidec -lbrotlicommon -lz"
 
           make -j$(nproc)
 
