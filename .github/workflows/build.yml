@@ -1,10 +1,23 @@
-name: Build Static Privoxy for Padavan (MUSL)
+name: Build Static Binaries (Privoxy & adblock2privoxy)
+
+# use 'set adblock2privoxy_datadir=%CD%\share adblock2privoxy.exe -p ./out -f ./clean_abp.txt' to launch on windows
 
 on:
   workflow_dispatch:
+    inputs:
+      target:
+        description: 'Select what to build'
+        required: true
+        default: 'privoxy'
+        type: choice
+        options:
+          - privoxy
+          - adblock2privoxy
+          - both
 
 jobs:
-  build:
+  build-privoxy:
+    if: ${{ github.event.inputs.target == 'privoxy' || github.event.inputs.target == 'both' }}
     runs-on: ubuntu-latest
     steps:
       - name: Install host build tools
@@ -194,3 +207,99 @@ jobs:
         with:
           name: privoxy-4.2.0-mipsel-https-static
           path: privoxy-mipsel-static
+
+  build-adblock2privoxy:
+    if: ${{ github.event.inputs.target == 'adblock2privoxy' || github.event.inputs.target == 'both' }}
+    runs-on: windows-latest
+    env:
+      CABAL_DIR: C:\cabal
+    steps:
+      - name: Setup MSYS2 and C dependencies
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            git
+            mingw-w64-ucrt-x86_64-pcre2
+            mingw-w64-ucrt-x86_64-pkg-config
+            mingw-w64-ucrt-x86_64-upx
+
+      - name: Setup Haskell (GHC + Cabal)
+        uses: haskell-actions/setup@v2
+        with:
+          ghc-version: '9.10.1'
+          cabal-version: 'latest'
+
+      - name: Clone repository
+        shell: msys2 {0}
+        run: |
+          git clone --depth 1 https://github.com/essandess/adblock2privoxy.git src
+
+      - name: Restore Cabal cache
+        id: cabal-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            C:\cabal\store
+            C:\cabal\packages
+          key: cabal-win64-ucrt-ghc9.10.1-${{ hashFiles('src/**/adblock2privoxy.cabal') }}
+          restore-keys: |
+            cabal-win64-ucrt-ghc9.10.1-
+
+      - name: Build static adblock2privoxy
+        shell: msys2 {0}
+        run: |
+          export PATH="/c/ghcup/bin:$PATH"
+          cd src/adblock2privoxy
+          cabal update
+
+          rm -f /ucrt64/lib/libpcre2*.dll.a
+          objcopy --remove-section=.drectve /ucrt64/lib/libpcre2-8.a || true
+
+          UCRT_INC=$(cygpath -m /ucrt64/include)
+          UCRT_LIB=$(cygpath -m /ucrt64/lib)
+
+          cat << EOF > cabal.project.local
+          package *
+            optimization: 2
+            split-sections: True
+            extra-include-dirs: $UCRT_INC
+            extra-lib-dirs: $UCRT_LIB
+            ghc-options: -optc-march=x86-64 -optc-mtune=generic -optc-ffunction-sections -optc-fdata-sections -optc-DPCRE2_STATIC
+
+          package zlib
+            flags: -pkg-config
+          EOF
+
+          cabal install \
+            --installdir="$GITHUB_WORKSPACE/dist" \
+            --overwrite-policy=always \
+            --enable-executable-stripping \
+            --ghc-options="-optl-static -optl-Wl,--gc-sections -optl-s"
+
+      - name: Save Cabal cache
+        if: always() && steps.cabal-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            C:\cabal\store
+            C:\cabal\packages
+          key: cabal-win64-ucrt-ghc9.10.1-${{ hashFiles('src/**/adblock2privoxy.cabal') }}
+
+      - name: Prepare templates, verify static links and compress
+        shell: msys2 {0}
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/dist/share" "$GITHUB_WORKSPACE/dist/opt"
+          cp -r src/adblock2privoxy/templates "$GITHUB_WORKSPACE/dist/share/templates" || true
+          cp -r "$GITHUB_WORKSPACE/dist/share/templates/*" "$GITHUB_WORKSPACE/dist/opt/" || true
+
+          ldd "$GITHUB_WORKSPACE/dist/adblock2privoxy.exe"
+          upx --best --lzma "$GITHUB_WORKSPACE/dist/adblock2privoxy.exe"
+
+      - name: Upload Windows Artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: adblock2privoxy-win64-static
+          path: dist/
+
